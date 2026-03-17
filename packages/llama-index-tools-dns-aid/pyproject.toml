@@ -1,0 +1,20 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "llama-index-tools-dns-aid"
+version = "0.1.0"
+description = "DNS-AID agent discovery tools for LlamaIndex"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+dependencies = [
+    "dns-aid>=0.12.0",
+    "llama-index-core>=0.11.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/llama_index_tools_dns_aid"]

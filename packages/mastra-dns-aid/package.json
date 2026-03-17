@@ -1,0 +1,19 @@
+{
+  "name": "@dns-aid/mastra",
+  "version": "0.1.0",
+  "description": "DNS-AID agent discovery integration for Mastra",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest"
+  },
+  "dependencies": {
+    "@mastra/core": ">=0.3.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.0.0",
+    "vitest": "^1.0.0"
+  },
+  "license": "Apache-2.0"
+}

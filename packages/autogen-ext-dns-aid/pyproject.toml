@@ -1,0 +1,18 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "autogen-ext-dns-aid"
+version = "0.1.0"
+description = "DNS-AID integration for AutoGen"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+dependencies = [
+    "dns-aid>=0.12.0",
+    "autogen-core>=0.4.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/autogen_ext_dns_aid"]
