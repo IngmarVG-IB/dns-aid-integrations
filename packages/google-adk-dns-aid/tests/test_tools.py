@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from google_adk_dns_aid.a2a_bridge import a2a_agent_from_record
+from google_adk_dns_aid.tools import get_dns_aid_tools
 
 
 class TestDiscoverAgents:
@@ -25,6 +26,44 @@ class TestDiscoverAgents:
             result = await discover_agents(domain="example.com", protocol="mcp")
         parsed = json.loads(result)
         assert parsed["count"] == 1
+
+
+def parameters(tool) -> dict:
+    return tool._get_declaration().parameters_json_schema
+
+
+class TestGetDnsAidTools:
+    async def test_bound_backend_reaches_dns_aid(self) -> None:
+        tools = {tool.name: tool for tool in get_dns_aid_tools(backend_name="mock")}
+        assert set(tools) == {"discover_agents", "publish_agent", "unpublish_agent"}
+
+        published = await tools["publish_agent"].run_async(
+            args={
+                "agent_name": "billing",
+                "domain": "example.com",
+                "endpoint": "mcp.example.com",
+                "backend_name": "route53",  # the model cannot switch backends
+            },
+            tool_context=MagicMock(),
+        )
+        assert json.loads(published)["success"] is True
+        assert json.loads(published)["backend"] == "mock"
+
+        removed = await tools["unpublish_agent"].run_async(
+            args={"agent_name": "missing", "domain": "example.com"}, tool_context=MagicMock()
+        )
+        assert json.loads(removed)["success"] is False
+
+    def test_binding_only_hides_backend_name(self) -> None:
+        for bound, plain in zip(get_dns_aid_tools("mock"), get_dns_aid_tools(), strict=True):
+            expected = dict(parameters(plain)["properties"])
+            expected.pop("backend_name", None)
+            assert parameters(bound)["properties"] == expected
+
+    @pytest.mark.parametrize("backend_name", [None, "mock"])
+    def test_model_is_told_endpoint_is_required(self, backend_name: str | None) -> None:
+        publish = get_dns_aid_tools(backend_name)[1]
+        assert set(parameters(publish)["required"]) == {"agent_name", "domain", "endpoint"}
 
 
 class TestA2ABridge:
