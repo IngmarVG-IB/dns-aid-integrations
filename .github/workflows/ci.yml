@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.13.15"
+
+jobs:
+  # Each package has its own lock file, because the frameworks cannot all be
+  # installed together. A package is tested once its lock file is committed.
+  packages:
+    runs-on: ubuntu-latest
+    outputs:
+      python: ${{ steps.list.outputs.python }}
+      node: ${{ steps.list.outputs.node }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: list
+        run: |
+          list() { for f in packages/*/"$1"; do [ -f "$f" ] && dirname "$f"; done | jq -Rnc '[inputs]'; }
+          echo "python=$(list uv.lock)" >> "$GITHUB_OUTPUT"
+          echo "node=$(list package-lock.json)" >> "$GITHUB_OUTPUT"
+          for d in packages/*/; do
+            [ -f "$d/uv.lock" ] || [ -f "$d/package-lock.json" ] || echo "::warning::$d has no lock file, so it is not tested"
+          done
+
+  python:
+    needs: packages
+    if: needs.packages.outputs.python != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.packages.outputs.python) }}
+        python: ["3.11", "3.13"]
+    defaults:
+      run:
+        working-directory: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ matrix.python }}
+          cache-dependency-glob: ${{ matrix.package }}/uv.lock
+          cache-suffix: ${{ matrix.package }}
+      - run: uv sync --locked
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync pytest tests
+      - run: uv build
+
+  node:
+    needs: packages
+    if: needs.packages.outputs.node != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.packages.outputs.node) }}
+        node: ["22", "24"]
+    defaults:
+      run:
+        working-directory: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: ${{ matrix.package }}/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
