@@ -45,7 +45,7 @@ class DnsAidHandoffResolver:
         can use for dynamic multi-agent routing.
         """
         import dns_aid
-        from agents import Agent, Handoff
+        from agents import Agent, handoff
 
         result = await dns_aid.discover(domain=domain, protocol=protocol)
         handoffs = []
@@ -58,10 +58,11 @@ class DnsAidHandoffResolver:
                     f"Capabilities: {caps}"
                 ),
             )
-            handoff = Handoff(
-                agent=agent,
-                description=agent_record.description
-                or f"Hand off to {agent_record.name}",
+            handoffs.append(
+                handoff(
+                    agent,
+                    tool_description_override=agent_record.description
+                    or f"Hand off to {agent_record.name}",
+                )
             )
-            handoffs.append(handoff)
         return handoffs
