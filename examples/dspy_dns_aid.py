@@ -11,14 +11,16 @@ Usage:
 
 from __future__ import annotations
 
-from dns_aid.integrations import DnsAidOperations
+import asyncio
+import json
 
-ops = DnsAidOperations()
+import dns_aid
 
 
 def discover_agents(domain: str, protocol: str | None = None) -> str:
     """Discover AI agents at a domain via DNS-AID SVCB records."""
-    return ops.discover_sync(domain=domain, protocol=protocol)
+    result = asyncio.run(dns_aid.discover(domain=domain, protocol=protocol))
+    return json.dumps(result.model_dump(), default=str)
 
 
 # Register as a DSPy tool for use in ReAct and other tool-using modules.
@@ -31,11 +33,9 @@ def create_dspy_tool():  # type: ignore[no-untyped-def]
         func=discover_agents,
         name="dns_aid_discover",
         desc="Discover AI agents at a domain via DNS-AID SVCB records.",
-        args={
-            "domain": dspy.InputField(desc="Domain to search for agents"),
-            "protocol": dspy.InputField(
-                desc="Protocol filter: a2a, mcp, https", optional=True
-            ),
+        arg_desc={
+            "domain": "Domain to search for agents",
+            "protocol": "Protocol filter: a2a, mcp, https",
         },
     )
 
@@ -59,7 +59,7 @@ class AgentDiscoveryModule:
         self.react = dspy.ReAct("question -> answer", tools=[tool])
 
     def __call__(self, question: str) -> str:
-        return self.react(question=question)
+        return self.react(question=question).answer
 
 
 if __name__ == "__main__":
