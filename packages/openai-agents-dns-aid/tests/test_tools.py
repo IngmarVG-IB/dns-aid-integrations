@@ -1,50 +1,71 @@
-"""Unit tests for OpenAI Agents SDK DNS-AID tools."""
+"""Tests for the OpenAI Agents SDK tools and handoffs, driven by a scripted model."""
 
 from __future__ import annotations
 
 import json
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
-import pytest
+from agents import Agent, RunConfig, Runner
+from agents.testing import ScriptedModel, assistant_message, function_call
+from dns_aid import AgentRecord, DiscoveryResult, Protocol
+
+from openai_agents_dns_aid import DnsAidHandoffResolver, discover_agents
+
+FOUND = DiscoveryResult(
+    query="_index._agents.example.com",
+    domain="example.com",
+    agents=[
+        AgentRecord(
+            name="billing",
+            domain="example.com",
+            protocol=Protocol.MCP,
+            target_host="billing.example.com",
+            capabilities=["invoices", "payments"],
+            description="Billing agent",
+        ),
+        AgentRecord(
+            name="tech-support",
+            domain="example.com",
+            protocol=Protocol.MCP,
+            target_host="support.example.com",
+        ),
+    ],
+)
 
 
-class TestDiscoverAgents:
-    @pytest.mark.asyncio
-    async def test_calls_dns_aid_discover(self) -> None:
-        mock_result = MagicMock()
-        mock_result.model_dump.return_value = {
-            "domain": "example.com",
-            "agents": [{"name": "agent-1"}],
-            "count": 1,
-        }
-        with patch("dns_aid.discover", new_callable=AsyncMock, return_value=mock_result):
-            from openai_agents_dns_aid.tools import discover_agents
-
-            # function_tool wraps the function; call the underlying
-            result = await discover_agents.on_invoke_tool(
-                {"domain": "example.com", "protocol": "mcp"}
-            )
-        parsed = json.loads(result)
-        assert parsed["count"] == 1
+async def run(agent: Agent, *steps):
+    model = ScriptedModel([[step] for step in steps])
+    config = RunConfig(model=model, tracing_disabled=True)
+    result = await Runner.run(agent, "Help me with an invoice", run_config=config)
+    model.assert_complete()
+    return result
 
 
-class TestDnsAidHandoffResolver:
-    @pytest.mark.asyncio
-    async def test_resolve_handoffs(self) -> None:
-        mock_agent = MagicMock()
-        mock_agent.name = "billing"
-        mock_agent.endpoint_url = "https://billing.example.com"
-        mock_agent.capabilities = ["invoices", "payments"]
-        mock_agent.description = "Billing agent"
+async def test_agent_calls_discover_agents() -> None:
+    arguments = {"domain": "example.com", "protocol": "mcp", "name": None, "require_dnssec": False}
+    with patch("dns_aid.discover", new=AsyncMock(return_value=FOUND)) as discover:
+        result = await run(
+            Agent(name="orchestrator", tools=[discover_agents]),
+            function_call("discover_agents", arguments, call_id="1"),
+            assistant_message("done"),
+        )
+    discover.assert_awaited_once_with(**arguments)
+    output = next(item.output for item in result.new_items if item.type == "tool_call_output_item")
+    assert [agent["name"] for agent in json.loads(output)["agents"]] == ["billing", "tech-support"]
 
-        mock_result = MagicMock()
-        mock_result.agents = [mock_agent]
 
-        with patch("dns_aid.discover", new_callable=AsyncMock, return_value=mock_result):
-            from openai_agents_dns_aid.handoff_resolver import DnsAidHandoffResolver
+async def test_agent_hands_off_to_a_discovered_agent() -> None:
+    with patch("dns_aid.discover", new=AsyncMock(return_value=FOUND)):
+        handoffs = await DnsAidHandoffResolver().resolve_handoffs("example.com", protocol="mcp")
 
-            resolver = DnsAidHandoffResolver()
-            handoffs = await resolver.resolve_handoffs("agents.example.com")
+    assert [h.tool_name for h in handoffs] == ["transfer_to_billing", "transfer_to_tech_support"]
+    assert [h.tool_description for h in handoffs] == ["Billing agent", "Hand off to tech-support"]
 
-        assert len(handoffs) == 1
-        assert handoffs[0].description == "Billing agent"
+    result = await run(
+        Agent(name="orchestrator", handoffs=handoffs),
+        function_call("transfer_to_billing", {}, call_id="1"),
+        assistant_message("done"),
+    )
+    assert result.last_agent.name == "billing"
+    assert "https://billing.example.com:443" in result.last_agent.instructions
+    assert "invoices, payments" in result.last_agent.instructions
