@@ -86,6 +86,16 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
           cache-dependency-path: ${{ matrix.package }}/package-lock.json
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.13"
+          cache-dependency-glob: ${{ matrix.package }}/test/requirements.txt
+      # The tests run the real dns-aid MCP server.
+      - run: |
+          uv venv "$RUNNER_TEMP/dns-aid"
+          uv pip install --python "$RUNNER_TEMP/dns-aid" -r test/requirements.txt
+          echo "DNS_AID_PYTHON=$RUNNER_TEMP/dns-aid/bin/python" >> "$GITHUB_ENV"
       - run: npm ci
       - run: npm run build
       - run: npm test
