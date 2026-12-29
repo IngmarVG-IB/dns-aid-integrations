@@ -6,7 +6,10 @@ Tool descriptions are derived from docstrings.
 
 from __future__ import annotations
 
+import functools
+import inspect
 import json
+from collections.abc import Awaitable, Callable
 from typing import Any, Optional
 
 
@@ -47,8 +50,8 @@ async def discover_agents(
 async def publish_agent(
     agent_name: str,
     domain: str,
+    endpoint: str,
     protocol: str = "mcp",
-    endpoint: str = "",
     port: int = 443,
     capabilities: Optional[list[str]] = None,
     version: str = "1.0.0",
@@ -63,8 +66,8 @@ async def publish_agent(
     Args:
         agent_name: Agent identifier in DNS label format.
         domain: Domain to publish under.
-        protocol: Protocol ('a2a', 'mcp', 'https').
         endpoint: Hostname where the agent is reachable.
+        protocol: Protocol ('a2a', 'mcp', 'https').
         port: Port number.
         capabilities: List of agent capabilities.
         version: Agent version.
@@ -117,6 +120,22 @@ async def unpublish_agent(
     )
 
 
+def _bind_backend(
+    func: Callable[..., Awaitable[str]], backend_name: str
+) -> Callable[..., Awaitable[str]]:
+    """Fix backend_name and hide it from the signature that ADK shows the model."""
+
+    @functools.wraps(func)
+    async def bound(**kwargs: Any) -> str:
+        return await func(**kwargs, backend_name=backend_name)
+
+    signature = inspect.signature(func)
+    bound.__signature__ = signature.replace(  # type: ignore[attr-defined]
+        parameters=[p for name, p in signature.parameters.items() if name != "backend_name"]
+    )
+    return bound
+
+
 def get_dns_aid_tools(backend_name: Optional[str] = None) -> list:
     """Return DNS-AID tools wrapped as Google ADK FunctionTool objects.
 
@@ -125,22 +144,7 @@ def get_dns_aid_tools(backend_name: Optional[str] = None) -> list:
     """
     from google.adk.tools import FunctionTool
 
-    tools = [FunctionTool(discover_agents)]
+    writers = [publish_agent, unpublish_agent]
     if backend_name:
-        # Create closures that bind the backend_name
-        async def _publish(**kwargs):  # type: ignore[no-untyped-def]
-            return await publish_agent(backend_name=backend_name, **kwargs)
-
-        async def _unpublish(**kwargs):  # type: ignore[no-untyped-def]
-            return await unpublish_agent(backend_name=backend_name, **kwargs)
-
-        _publish.__name__ = "publish_agent"
-        _publish.__doc__ = publish_agent.__doc__
-        _unpublish.__name__ = "unpublish_agent"
-        _unpublish.__doc__ = unpublish_agent.__doc__
-        tools.append(FunctionTool(_publish))
-        tools.append(FunctionTool(_unpublish))
-    else:
-        tools.append(FunctionTool(publish_agent))
-        tools.append(FunctionTool(unpublish_agent))
-    return tools
+        writers = [_bind_backend(func, backend_name) for func in writers]
+    return [FunctionTool(func) for func in (discover_agents, *writers)]
