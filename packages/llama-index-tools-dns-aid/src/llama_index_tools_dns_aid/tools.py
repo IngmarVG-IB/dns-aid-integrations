@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from llama_index_tools_dns_aid._operations import DnsAidOperations
+
 
 class DnsAidToolSpec:
     """DNS-AID tool spec for LlamaIndex.
@@ -25,8 +27,6 @@ class DnsAidToolSpec:
         backend_name: Optional[str] = None,
         backend: Any = None,
     ) -> None:
-        from dns_aid.integrations import DnsAidOperations
-
         self._ops = DnsAidOperations(backend_name=backend_name, backend=backend)
 
     def discover_agents(
@@ -45,8 +45,8 @@ class DnsAidToolSpec:
         self,
         name: str,
         domain: str,
+        endpoint: str,
         protocol: str = "mcp",
-        endpoint: str = "",
         port: int = 443,
         capabilities: Optional[list[str]] = None,
         version: str = "1.0.0",

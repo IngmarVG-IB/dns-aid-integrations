@@ -27,6 +27,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check that the _operations.py copies match
+        run: |
+          for f in packages/*/src/*/_operations.py; do
+            cmp packages/agno-dns-aid/src/agno_dns_aid/_operations.py "$f"
+          done
       - id: list
         run: |
           list() { for f in packages/*/"$1"; do [ -f "$f" ] && dirname "$f"; done | jq -Rnc '[inputs]'; }

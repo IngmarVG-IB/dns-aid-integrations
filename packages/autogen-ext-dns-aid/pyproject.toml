@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.33,<2"]
 build-backend = "hatchling.build"
 
 [project]
@@ -10,9 +10,12 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 dependencies = [
-    "dns-aid>=0.12.0",
-    "autogen-core>=0.4.0",
+    "dns-aid>=0.28.1",
+    "autogen-core>=0.7.5",
 ]
+
+[dependency-groups]
+dev = ["pytest>=9.2", "pytest-asyncio>=1.5", "ruff>=0.17.8"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/autogen_ext_dns_aid"]

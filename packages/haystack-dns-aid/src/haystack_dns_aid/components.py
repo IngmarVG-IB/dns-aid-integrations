@@ -1,6 +1,9 @@
 """DNS-AID Haystack pipeline components.
 
 Provides Discoverer and Publisher components that slot into Haystack pipelines.
+
+To load a saved pipeline that uses them, pass
+``allowed_modules=["haystack_dns_aid.components"]`` to ``Pipeline.load``.
 """
 
 from __future__ import annotations
@@ -8,6 +11,8 @@ from __future__ import annotations
 from typing import Optional
 
 from haystack import component, default_from_dict, default_to_dict
+
+from haystack_dns_aid._operations import DnsAidOperations
 
 
 @component
@@ -42,11 +47,11 @@ class DnsAidDiscoverer:
         name: Optional[str] = None,
     ) -> dict[str, str]:
         """Discover agents. Returns JSON string of discovered agents."""
-        from dns_aid.integrations import DnsAidOperations
-
-        ops = DnsAidOperations()
-        result = ops.discover_sync(
-            domain=domain or self.domain,
+        domain = domain or self.domain
+        if not domain:
+            raise ValueError("Set a domain on DnsAidDiscoverer or pass one to run().")
+        result = DnsAidOperations().discover_sync(
+            domain=domain,
             protocol=protocol or self.protocol,
             name=name,
         )
@@ -84,13 +89,11 @@ class DnsAidPublisher:
         self,
         name: str,
         domain: str,
+        endpoint: str,
         protocol: str = "mcp",
-        endpoint: str = "",
         port: int = 443,
     ) -> dict[str, str]:
         """Publish agent to DNS. Returns JSON result."""
-        from dns_aid.integrations import DnsAidOperations
-
         ops = DnsAidOperations(backend_name=self.backend_name)
         result = ops.publish_sync(
             name=name, domain=domain, protocol=protocol, endpoint=endpoint, port=port
