@@ -1,20 +1,20 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.33,<2"]
 build-backend = "hatchling.build"
 
 [project]
 name = "crewai-dns-aid"
 version = "0.1.0"
 description = "DNS-AID agent discovery tools for CrewAI"
-requires-python = ">=3.11"
+requires-python = ">=3.11,<3.14"  # crewai has no 3.14 support
 license = "Apache-2.0"
 dependencies = [
-    "dns-aid>=0.12.0",
-    "crewai-tools>=0.12.0",
+    "dns-aid>=0.28.1",
+    "crewai>=1.15.56",
 ]
 
-[project.optional-dependencies]
-dev = ["pytest>=8.0", "pytest-asyncio>=0.23"]
+[dependency-groups]
+dev = ["pytest>=9.2", "pytest-asyncio>=1.5", "ruff>=0.17.8"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/crewai_dns_aid"]

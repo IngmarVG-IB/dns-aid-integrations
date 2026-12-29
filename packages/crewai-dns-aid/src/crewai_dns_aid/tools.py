@@ -6,11 +6,23 @@ can use to interact with the DNS-AID agent discovery protocol.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, Optional, Type
 
-from crewai_tools import BaseTool
-from dns_aid.integrations import DiscoverInput, PublishInput, UnpublishInput
+from crewai.tools import BaseTool
 from pydantic import BaseModel
+
+from crewai_dns_aid._operations import (
+    DiscoverInput,
+    DnsAidOperations,
+    PublishInput,
+    UnpublishInput,
+)
+
+
+def _never_cache(_args: Any = None, _result: Any = None) -> bool:
+    """Stop CrewAI answering a repeated DNS write from its cache instead of doing it."""
+    return False
 
 
 class DnsAidDiscoverTool(BaseTool):
@@ -31,10 +43,7 @@ class DnsAidDiscoverTool(BaseTool):
         require_dnssec: bool = False,
         **kwargs: Any,
     ) -> str:
-        from dns_aid.integrations import DnsAidOperations
-
-        ops = DnsAidOperations()
-        return ops.discover_sync(
+        return DnsAidOperations().discover_sync(
             domain=domain, protocol=protocol, name=name, require_dnssec=require_dnssec
         )
 
@@ -48,6 +57,7 @@ class DnsAidPublishTool(BaseTool):
         "via DNS-AID SVCB records."
     )
     args_schema: Type[BaseModel] = PublishInput
+    cache_function: Callable[..., bool] = _never_cache
 
     backend_name: Optional[str] = None
     backend: Any = None
@@ -65,8 +75,6 @@ class DnsAidPublishTool(BaseTool):
         ttl: int = 3600,
         **kwargs: Any,
     ) -> str:
-        from dns_aid.integrations import DnsAidOperations
-
         ops = DnsAidOperations(backend_name=self.backend_name, backend=self.backend)
         return ops.publish_sync(
             name=name,
@@ -89,6 +97,7 @@ class DnsAidUnpublishTool(BaseTool):
         "Removes an AI agent's DNS-AID records, making it no longer discoverable."
     )
     args_schema: Type[BaseModel] = UnpublishInput
+    cache_function: Callable[..., bool] = _never_cache
 
     backend_name: Optional[str] = None
     backend: Any = None
@@ -100,8 +109,6 @@ class DnsAidUnpublishTool(BaseTool):
         protocol: str = "mcp",
         **kwargs: Any,
     ) -> str:
-        from dns_aid.integrations import DnsAidOperations
-
         ops = DnsAidOperations(backend_name=self.backend_name, backend=self.backend)
         return ops.unpublish_sync(name=name, domain=domain, protocol=protocol)
 

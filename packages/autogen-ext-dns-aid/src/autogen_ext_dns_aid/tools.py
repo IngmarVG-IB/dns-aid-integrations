@@ -2,7 +2,13 @@
 
 from autogen_core import CancellationToken
 from autogen_core.tools import BaseTool
-from dns_aid.integrations import DiscoverInput, PublishInput, UnpublishInput
+
+from autogen_ext_dns_aid._operations import (
+    DiscoverInput,
+    DnsAidOperations,
+    PublishInput,
+    UnpublishInput,
+)
 
 
 class DnsAidDiscoverTool(BaseTool[DiscoverInput, str]):
@@ -15,16 +21,10 @@ class DnsAidDiscoverTool(BaseTool[DiscoverInput, str]):
             name="dns_aid_discover",
             description="Discover AI agents at a domain via DNS-AID SVCB records.",
         )
-        self._backend_name = backend_name
-        self._backend = backend
+        self._ops = DnsAidOperations(backend_name=backend_name, backend=backend)
 
     async def run(self, args: DiscoverInput, cancellation_token: CancellationToken) -> str:
-        from dns_aid.integrations import DnsAidOperations
-
-        ops = DnsAidOperations(
-            backend_name=self._backend_name, backend=self._backend
-        )
-        return await ops.discover_async(
+        return await self._ops.discover_async(
             domain=args.domain,
             protocol=args.protocol,
             name=args.name,
@@ -42,16 +42,10 @@ class DnsAidPublishTool(BaseTool[PublishInput, str]):
             name="dns_aid_publish",
             description="Publish an AI agent to DNS via DNS-AID SVCB records.",
         )
-        self._backend_name = backend_name
-        self._backend = backend
+        self._ops = DnsAidOperations(backend_name=backend_name, backend=backend)
 
     async def run(self, args: PublishInput, cancellation_token: CancellationToken) -> str:
-        from dns_aid.integrations import DnsAidOperations
-
-        ops = DnsAidOperations(
-            backend_name=self._backend_name, backend=self._backend
-        )
-        return await ops.publish_async(
+        return await self._ops.publish_async(
             name=args.name,
             domain=args.domain,
             protocol=args.protocol,
@@ -74,16 +68,10 @@ class DnsAidUnpublishTool(BaseTool[UnpublishInput, str]):
             name="dns_aid_unpublish",
             description="Remove an AI agent from DNS via DNS-AID SVCB records.",
         )
-        self._backend_name = backend_name
-        self._backend = backend
+        self._ops = DnsAidOperations(backend_name=backend_name, backend=backend)
 
     async def run(self, args: UnpublishInput, cancellation_token: CancellationToken) -> str:
-        from dns_aid.integrations import DnsAidOperations
-
-        ops = DnsAidOperations(
-            backend_name=self._backend_name, backend=self._backend
-        )
-        return await ops.unpublish_async(
+        return await self._ops.unpublish_async(
             name=args.name,
             domain=args.domain,
             protocol=args.protocol,

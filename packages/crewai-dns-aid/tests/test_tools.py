@@ -1,93 +1,54 @@
-"""Unit tests for CrewAI DNS-AID tools."""
+"""Tests for the CrewAI tools, called the way a CrewAI agent calls them."""
 
 from __future__ import annotations
 
 import json
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
+from dns_aid import DiscoveryResult
+from dns_aid.backends.mock import MockBackend
 
-from crewai_dns_aid.tools import (
-    DnsAidDiscoverTool,
-    DnsAidPublishTool,
-    DnsAidToolset,
-    DnsAidUnpublishTool,
-)
+from crewai_dns_aid import DnsAidDiscoverTool, DnsAidPublishTool, DnsAidToolset
 
-
-class TestDnsAidDiscoverTool:
-    def test_instantiation(self) -> None:
-        tool = DnsAidDiscoverTool()
-        assert tool.name == "dns_aid_discover"
-
-    def test_run_calls_discover(self) -> None:
-        mock_result = MagicMock()
-        mock_result.model_dump.return_value = {
-            "domain": "example.com",
-            "agents": [{"name": "agent-1"}],
-            "count": 1,
-        }
-        with patch("dns_aid.discover", new_callable=AsyncMock, return_value=mock_result):
-            tool = DnsAidDiscoverTool()
-            result = tool._run(domain="example.com", protocol="mcp")
-        parsed = json.loads(result)
-        assert parsed["count"] == 1
+AGENT = {"name": "billing", "domain": "example.com"}
 
 
-class TestDnsAidPublishTool:
-    def test_instantiation(self) -> None:
-        tool = DnsAidPublishTool()
-        assert tool.name == "dns_aid_publish"
-
-    def test_instantiation_with_backend(self) -> None:
-        tool = DnsAidPublishTool(backend_name="route53")
-        assert tool.backend_name == "route53"
-
-    def test_run_calls_publish(self) -> None:
-        mock_result = MagicMock()
-        mock_result.model_dump.return_value = {"success": True}
-        with patch("dns_aid.publish", new_callable=AsyncMock, return_value=mock_result):
-            tool = DnsAidPublishTool()
-            result = tool._run(
-                name="test-agent",
-                domain="example.com",
-                endpoint="mcp.example.com",
-            )
-        parsed = json.loads(result)
-        assert parsed["success"] is True
+def test_discover() -> None:
+    found = DiscoveryResult(query="_index._agents.example.com", domain="example.com")
+    with patch("dns_aid.discover", new=AsyncMock(return_value=found)) as discover:
+        result = json.loads(DnsAidDiscoverTool().run(domain="example.com", protocol="mcp"))
+    assert result["domain"] == "example.com"
+    discover.assert_awaited_once_with(
+        domain="example.com", protocol="mcp", name=None, require_dnssec=False
+    )
 
 
-class TestDnsAidUnpublishTool:
-    def test_instantiation(self) -> None:
-        tool = DnsAidUnpublishTool()
-        assert tool.name == "dns_aid_unpublish"
+def test_toolset_publishes_and_unpublishes_with_one_backend() -> None:
+    tools = {tool.name: tool for tool in DnsAidToolset(backend=MockBackend()).get_tools()}
+    assert set(tools) == {"dns_aid_publish", "dns_aid_discover", "dns_aid_unpublish"}
 
-    def test_run_success(self) -> None:
-        with patch("dns_aid.unpublish", new_callable=AsyncMock, return_value=True):
-            tool = DnsAidUnpublishTool()
-            result = tool._run(name="old-agent", domain="example.com")
-        parsed = json.loads(result)
-        assert parsed["success"] is True
+    published = json.loads(
+        tools["dns_aid_publish"].run(
+            **AGENT, endpoint="mcp.example.com", capabilities=["invoices"]
+        )
+    )
+    assert published["success"] is True
+    assert published["agent"]["capabilities"] == ["invoices"]
 
-    def test_run_not_found(self) -> None:
-        with patch("dns_aid.unpublish", new_callable=AsyncMock, return_value=False):
-            tool = DnsAidUnpublishTool()
-            result = tool._run(name="missing", domain="example.com")
-        parsed = json.loads(result)
-        assert parsed["success"] is False
+    unpublish = tools["dns_aid_unpublish"]
+    assert json.loads(unpublish.run(**AGENT))["success"] is True
+    assert json.loads(unpublish.run(**AGENT))["success"] is False
 
 
-class TestDnsAidToolset:
-    def test_get_tools_returns_three(self) -> None:
-        toolset = DnsAidToolset()
-        tools = toolset.get_tools()
-        assert len(tools) == 3
-        names = {t.name for t in tools}
-        assert names == {"dns_aid_publish", "dns_aid_discover", "dns_aid_unpublish"}
+async def test_async_crew() -> None:
+    tool = DnsAidPublishTool(backend_name="mock").to_structured_tool()
+    result = json.loads(await tool.ainvoke({**AGENT, "endpoint": "mcp.example.com"}))
+    assert result["success"] is True
 
-    def test_passes_backend(self) -> None:
-        mock = MagicMock()
-        toolset = DnsAidToolset(backend=mock)
-        tools = toolset.get_tools()
-        publish = next(t for t in tools if t.name == "dns_aid_publish")
-        assert publish.backend is mock
+
+@pytest.mark.parametrize("name", ["dns_aid_publish", "dns_aid_unpublish"])
+def test_dns_writes_are_never_cached(name: str) -> None:
+    # CrewAI would otherwise answer a repeated call without touching DNS.
+    tool = next(tool for tool in DnsAidToolset().get_tools() if tool.name == name)
+    assert tool.cache_function(AGENT, '{"success": true}') is False

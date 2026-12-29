@@ -1,43 +1,52 @@
-"""Unit tests for LlamaIndex DNS-AID tools."""
+"""Tests for the LlamaIndex tools, called the way a LlamaIndex agent calls them."""
 
 from __future__ import annotations
 
 import json
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
+
+from dns_aid import DiscoveryResult
+from dns_aid.backends.mock import MockBackend
+
+from llama_index_tools_dns_aid import DnsAidToolSpec
 
 
-class TestDnsAidToolSpec:
-    def test_discover(self) -> None:
-        mock_result = MagicMock()
-        mock_result.model_dump.return_value = {
-            "domain": "example.com",
-            "agents": [{"name": "agent-1"}],
-            "count": 1,
-        }
-        with patch("dns_aid.discover", new_callable=AsyncMock, return_value=mock_result):
-            from llama_index_tools_dns_aid import DnsAidToolSpec
+def get_tools(**kwargs) -> dict:
+    return {tool.metadata.name: tool for tool in DnsAidToolSpec(**kwargs).to_tool_list()}
 
-            spec = DnsAidToolSpec()
-            result = spec.discover_agents(domain="example.com")
-        parsed = json.loads(result)
-        assert parsed["count"] == 1
 
-    def test_publish(self) -> None:
-        mock_result = MagicMock()
-        mock_result.model_dump.return_value = {"success": True}
-        with patch("dns_aid.publish", new_callable=AsyncMock, return_value=mock_result):
-            from llama_index_tools_dns_aid import DnsAidToolSpec
+def parse(output) -> dict:
+    assert not output.is_error
+    return json.loads(output.content)
 
-            spec = DnsAidToolSpec()
-            result = spec.publish_agent(name="test", domain="example.com", endpoint="mcp.example.com")
-        parsed = json.loads(result)
-        assert parsed["success"] is True
 
-    def test_unpublish(self) -> None:
-        with patch("dns_aid.unpublish", new_callable=AsyncMock, return_value=True):
-            from llama_index_tools_dns_aid import DnsAidToolSpec
+def test_discover() -> None:
+    found = DiscoveryResult(query="_index._agents.example.com", domain="example.com")
+    with patch("dns_aid.discover", new=AsyncMock(return_value=found)) as discover:
+        result = parse(get_tools()["dns_aid_discover"].call(domain="example.com", protocol="mcp"))
+    assert result["domain"] == "example.com"
+    discover.assert_awaited_once_with(
+        domain="example.com", protocol="mcp", name=None, require_dnssec=False
+    )
 
-            spec = DnsAidToolSpec()
-            result = spec.unpublish_agent(name="old", domain="example.com")
-        parsed = json.loads(result)
-        assert parsed["success"] is True
+
+async def test_publish_then_unpublish_from_an_async_agent() -> None:
+    tools = get_tools(backend=MockBackend())
+    published = parse(
+        await tools["dns_aid_publish"].acall(
+            name="billing",
+            domain="example.com",
+            endpoint="mcp.example.com",
+            capabilities=["invoices"],
+        )
+    )
+    assert published["success"] is True
+    assert published["agent"]["capabilities"] == ["invoices"]
+
+    removed = parse(await tools["dns_aid_unpublish"].acall(name="billing", domain="example.com"))
+    assert removed["success"] is True
+
+
+def test_model_is_told_endpoint_is_required() -> None:
+    schema = get_tools()["dns_aid_publish"].metadata.get_parameters_dict()
+    assert set(schema["required"]) == {"name", "domain", "endpoint"}

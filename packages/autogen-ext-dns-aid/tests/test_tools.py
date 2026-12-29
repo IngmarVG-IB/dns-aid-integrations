@@ -1,134 +1,46 @@
-"""Unit tests for AutoGen DNS-AID tools."""
+"""Tests for the AutoGen tools, called the way an AutoGen agent calls them."""
 
 import json
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
-import pytest
+from autogen_core import CancellationToken
+from dns_aid import DiscoveryResult
+from dns_aid.backends.mock import MockBackend
 
-
-@pytest.fixture
-def cancellation_token():
-    token = MagicMock()
-    return token
+from autogen_ext_dns_aid import DnsAidDiscoverTool, DnsAidPublishTool, DnsAidUnpublishTool
 
 
-class TestDnsAidDiscoverTool:
-    """Tests for DnsAidDiscoverTool."""
-
-    @patch("autogen_core.tools.BaseTool.__init__", return_value=None)
-    def test_init_sets_metadata(self, mock_base_init):
-        from autogen_ext_dns_aid.tools import DnsAidDiscoverTool
-
-        tool = DnsAidDiscoverTool.__new__(DnsAidDiscoverTool)
-        tool._backend_name = None
-        tool._backend = None
-
-        mock_base_init.assert_not_called()  # __new__ doesn't call __init__
-
-    @pytest.mark.asyncio
-    @patch("dns_aid.integrations.DnsAidOperations")
-    async def test_discover_calls_operations(self, mock_ops_cls, cancellation_token):
-        mock_ops = MagicMock()
-        mock_ops.discover_async = AsyncMock(
-            return_value=json.dumps([{"name": "agent1", "domain": "example.com"}])
-        )
-        mock_ops_cls.return_value = mock_ops
-
-        from autogen_ext_dns_aid.tools import DnsAidDiscoverTool
-
-        with patch("autogen_core.tools.BaseTool.__init__", return_value=None):
-            tool = DnsAidDiscoverTool.__new__(DnsAidDiscoverTool)
-            tool._backend_name = None
-            tool._backend = None
-
-            args = MagicMock()
-            args.domain = "example.com"
-            args.protocol = "mcp"
-            args.name = None
-            args.require_dnssec = False
-
-            result = await tool.run(args, cancellation_token)
-
-            mock_ops_cls.assert_called_once_with(backend_name=None, backend=None)
-            mock_ops.discover_async.assert_called_once_with(
-                domain="example.com",
-                protocol="mcp",
-                name=None,
-                require_dnssec=False,
-            )
-            assert "agent1" in result
+async def call(tool, **arguments):
+    return json.loads(await tool.run_json(arguments, CancellationToken()))
 
 
-class TestDnsAidPublishTool:
-    """Tests for DnsAidPublishTool."""
-
-    @pytest.mark.asyncio
-    @patch("dns_aid.integrations.DnsAidOperations")
-    async def test_publish_calls_operations(self, mock_ops_cls, cancellation_token):
-        mock_ops = MagicMock()
-        mock_ops.publish_async = AsyncMock(
-            return_value=json.dumps({"status": "published"})
-        )
-        mock_ops_cls.return_value = mock_ops
-
-        from autogen_ext_dns_aid.tools import DnsAidPublishTool
-
-        with patch("autogen_core.tools.BaseTool.__init__", return_value=None):
-            tool = DnsAidPublishTool.__new__(DnsAidPublishTool)
-            tool._backend_name = "cloudflare"
-            tool._backend = None
-
-            args = MagicMock()
-            args.name = "my-agent"
-            args.domain = "example.com"
-            args.protocol = "mcp"
-            args.endpoint = "/agent"
-            args.port = 443
-
-            result = await tool.run(args, cancellation_token)
-
-            mock_ops_cls.assert_called_once_with(
-                backend_name="cloudflare", backend=None
-            )
-            mock_ops.publish_async.assert_called_once_with(
-                name="my-agent",
-                domain="example.com",
-                protocol="mcp",
-                endpoint="/agent",
-                port=443,
-            )
-            assert "published" in result
+async def test_discover():
+    found = DiscoveryResult(query="_index._agents.example.com", domain="example.com")
+    with patch("dns_aid.discover", new=AsyncMock(return_value=found)) as discover:
+        result = await call(DnsAidDiscoverTool(), domain="example.com", protocol="mcp")
+    assert result["domain"] == "example.com"
+    discover.assert_awaited_once_with(
+        domain="example.com", protocol="mcp", name=None, require_dnssec=False
+    )
 
 
-class TestDnsAidUnpublishTool:
-    """Tests for DnsAidUnpublishTool."""
+async def test_publish_then_unpublish():
+    backend = MockBackend()
+    published = await call(
+        DnsAidPublishTool(backend=backend),
+        name="billing",
+        domain="example.com",
+        endpoint="mcp.example.com",
+        capabilities=["invoices"],
+    )
+    assert published["success"] is True
+    assert published["agent"]["capabilities"] == ["invoices"]
 
-    @pytest.mark.asyncio
-    @patch("dns_aid.integrations.DnsAidOperations")
-    async def test_unpublish_calls_operations(self, mock_ops_cls, cancellation_token):
-        mock_ops = MagicMock()
-        mock_ops.unpublish_async = AsyncMock(
-            return_value=json.dumps({"status": "unpublished"})
-        )
-        mock_ops_cls.return_value = mock_ops
+    removed = await call(DnsAidUnpublishTool(backend=backend), name="billing", domain="example.com")
+    assert removed["success"] is True
 
-        from autogen_ext_dns_aid.tools import DnsAidUnpublishTool
 
-        with patch("autogen_core.tools.BaseTool.__init__", return_value=None):
-            tool = DnsAidUnpublishTool.__new__(DnsAidUnpublishTool)
-            tool._backend_name = None
-            tool._backend = None
-
-            args = MagicMock()
-            args.name = "my-agent"
-            args.domain = "example.com"
-            args.protocol = "mcp"
-
-            result = await tool.run(args, cancellation_token)
-
-            mock_ops.unpublish_async.assert_called_once_with(
-                name="my-agent",
-                domain="example.com",
-                protocol="mcp",
-            )
-            assert "unpublished" in result
+def test_schema():
+    schema = DnsAidPublishTool().schema
+    assert schema["name"] == "dns_aid_publish"
+    assert set(schema["parameters"]["required"]) == {"name", "domain", "endpoint"}

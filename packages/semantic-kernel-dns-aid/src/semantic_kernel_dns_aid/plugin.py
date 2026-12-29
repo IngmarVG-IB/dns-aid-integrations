@@ -2,6 +2,8 @@
 
 from semantic_kernel.functions import kernel_function
 
+from semantic_kernel_dns_aid._operations import DnsAidOperations
+
 
 class DnsAidPlugin:
     """DNS-AID plugin for Microsoft Semantic Kernel.
@@ -10,8 +12,6 @@ class DnsAidPlugin:
     """
 
     def __init__(self, backend_name: str | None = None, backend=None):
-        from dns_aid.integrations import DnsAidOperations
-
         self._ops = DnsAidOperations(backend_name=backend_name, backend=backend)
 
     @kernel_function(
@@ -41,8 +41,8 @@ class DnsAidPlugin:
         self,
         name: str,
         domain: str,
+        endpoint: str,
         protocol: str = "mcp",
-        endpoint: str = "",
         port: int = 443,
         capabilities: list[str] | None = None,
         version: str = "1.0.0",
