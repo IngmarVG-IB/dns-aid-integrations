@@ -17,5 +17,16 @@ uv run ruff check .
 uv run pytest tests
 ```
 
-To update a package's dependencies, run `uv lock --upgrade` in its directory.
+The Mastra package needs Node.js 22.13 or later. Its tests run the real dns-aid
+server, so they also need a Python with `test/requirements.txt` installed:
+
+```sh
+cd packages/mastra-dns-aid
+uv venv && uv pip install -r test/requirements.txt
+npm ci
+npm run build
+DNS_AID_PYTHON="$PWD/.venv/bin/python" npm test
+```
+
+To update a Python package's dependencies, run `uv lock --upgrade` in its directory.
 Tests use mocks and dns-aid's in-memory backend. They never touch real DNS.
